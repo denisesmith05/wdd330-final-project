@@ -1,0 +1,23 @@
+:root {
+  color-scheme: light;
+  font-family: system-ui, sans-serif;
+  line-height: 1.5;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  background: #f5f7fa;
+  color: #172033;
+}
+
+main {
+  width: min(100% - 2rem, 48rem);
+  padding: 3rem 0;
+}
+
+h1 {
+  margin: 0;
+}
