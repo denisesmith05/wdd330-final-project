@@ -250,3 +250,14 @@ test("local storage helpers round-trip values and fall back for invalid JSON", (
     recovered: true,
   });
 });
+
+test("parks endpoint reports upstream rate limits clearly", async () => {
+  const { baseUrl } = await startServer({
+    apiKey: "test-key",
+    fetchImpl: async () => new Response("limited", { status: 429 }),
+  });
+
+  const response = await fetch(`${baseUrl}/api/parks`);
+  assert.equal(response.status, 429);
+  assert.match((await response.json()).error, /rate limit/i);
+});

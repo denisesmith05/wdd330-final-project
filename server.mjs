@@ -111,6 +111,18 @@ async function handleParksApi(request, response, searchParams, {
   }
 
   if (!npsResponse.ok) {
+    if (npsResponse.status === 429) {
+      sendJson(response, 429, {
+        error: "The park service rate limit has been reached. Please wait and try again.",
+      });
+      return;
+    }
+    if (npsResponse.status === 401 || npsResponse.status === 403) {
+      sendJson(response, 502, {
+        error: "The park service rejected its configured credentials.",
+      });
+      return;
+    }
     sendJson(response, 502, {
       error: `National Park Service request failed (${npsResponse.status}).`,
     });

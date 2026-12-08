@@ -4,6 +4,8 @@
   "type": "module",
   "scripts": {
     "start": "node server.mjs",
-    "test": "node --test"
+    "test": "node --test",
+    "lint": "node --check main.js && node --check AppRouter.mjs && node --check ExternalServices.mjs && node --check Storage.mjs && node --check server.mjs",
+    "build": "npm run lint && npm test"
   }
 }

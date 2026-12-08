@@ -18,6 +18,15 @@ Service API portal and keep it in your environment; do not put it in JavaScript,
 HTML, or a committed file. If the key is not configured, the app displays the
 server's setup error rather than silently showing placeholder park data.
 
+## Development checks
+
+```sh
+npm test
+npm run lint
+npm run build
+npm start
+```
+
 ## Deploy on Render
 
 The NPS proxy requires a Render **Web Service** running Node.js; a static-site

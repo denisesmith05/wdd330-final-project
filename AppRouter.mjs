@@ -162,6 +162,9 @@ export class AppRouter {
   start() {
     this.render();
     this.browserWindow.addEventListener("hashchange", () => this.render());
+    this.updateConnectionStatus();
+    this.browserWindow.addEventListener("online", () => this.updateConnectionStatus());
+    this.browserWindow.addEventListener("offline", () => this.updateConnectionStatus());
     this.root.addEventListener("click", (event) => this.handleClick(event));
     this.root.addEventListener("submit", (event) => this.handleSubmit(event));
     this.root.addEventListener("change", (event) => this.handleChange(event));
@@ -918,29 +921,59 @@ export class AppRouter {
 
   readTrips() {
     const trips = getLocalStorage(TRIPS_KEY, [], this.browserWindow.localStorage);
-    if (
-      !Array.isArray(trips) ||
-      trips.some((trip) =>
+    if (!Array.isArray(trips)) {
+      return [];
+    }
+
+    const seenIds = new Set();
+    return trips.flatMap((trip) => {
+      if (
         !trip ||
         typeof trip.id !== "string" ||
+        !trip.id ||
+        seenIds.has(trip.id) ||
         typeof trip.name !== "string" ||
-        typeof trip.parkCode !== "string" ||
-        typeof trip.departureDate !== "string" ||
-        typeof trip.returnDate !== "string" ||
-        !Array.isArray(trip.preferences) ||
-        !trip.preferences.every((preference) => typeof preference === "string") ||
-        !Array.isArray(trip.packingItems) ||
-        !trip.packingItems.every((item) =>
-          item &&
-          typeof item.id === "string" &&
-          typeof item.name === "string" &&
-          typeof item.packed === "boolean",
-        ),
-      )
-    ) {
-      throw new Error("Saved trips have an invalid format. Clear the damaged trip data before continuing.");
-    }
-    return trips;
+        typeof trip.parkCode !== "string"
+      ) {
+        return [];
+      }
+
+      seenIds.add(trip.id);
+      const seenItems = new Set();
+      const packingItems = Array.isArray(trip.packingItems)
+        ? trip.packingItems.flatMap((item) => {
+            if (
+              !item ||
+              typeof item.id !== "string" ||
+              !item.id ||
+              seenItems.has(item.id) ||
+              typeof item.name !== "string" ||
+              !item.name.trim()
+            ) {
+              return [];
+            }
+            seenItems.add(item.id);
+            return [{
+              id: item.id,
+              name: item.name.trim(),
+              packed: typeof item.packed === "boolean" ? item.packed : false,
+            }];
+          })
+        : [];
+
+      return [{
+        id: trip.id,
+        name: trip.name.trim() || "Untitled trip",
+        parkCode: trip.parkCode,
+        departureDate: typeof trip.departureDate === "string" ? trip.departureDate : "",
+        returnDate: typeof trip.returnDate === "string" ? trip.returnDate : "",
+        preferences: Array.isArray(trip.preferences)
+          ? [...new Set(trip.preferences.filter((value) => typeof value === "string"))]
+          : [],
+        notes: typeof trip.notes === "string" ? trip.notes : "",
+        packingItems,
+      }];
+    });
   }
 
   saveTrip(form, formData) {
@@ -1095,9 +1128,13 @@ export class AppRouter {
     const tripId = String(formData.get("tripId") || "");
     const name = String(formData.get("item") || "").trim();
     if (!name) {
-      form.querySelector("#packing-item-name").focus();
+      const input = form.querySelector("#packing-item-name");
+      input.setAttribute("aria-invalid", "true");
+      this.setGlobalStatus("Enter a packing item before adding it.");
+      input.focus();
       return;
     }
+    form.querySelector("#packing-item-name")?.removeAttribute("aria-invalid");
     this.updateTripPacking(tripId, (trip) => ({
       ...trip,
       packingItems: [
@@ -1325,7 +1362,7 @@ export class AppRouter {
       !Array.isArray(parsed) ||
       parsed.some((code) => typeof code !== "string" || !/^[a-z0-9-]{1,20}$/i.test(code))
     ) {
-      throw new Error("Saved favorites have an invalid format.");
+      return [];
     }
     return [...new Set(parsed.map((code) => code.toLowerCase()))];
   }
@@ -1366,6 +1403,15 @@ export class AppRouter {
     if (status) {
       status.textContent = message;
     }
+  }
+
+  updateConnectionStatus() {
+    const isOffline = this.browserWindow.navigator?.onLine === false;
+    this.setGlobalStatus(
+      isOffline
+        ? "You are offline. Saved trips and favorites remain available, but live park and weather requests may fail."
+        : "",
+    );
   }
 
   safeImageUrl(value) {

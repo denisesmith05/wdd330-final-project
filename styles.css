@@ -508,6 +508,27 @@ textarea[aria-invalid="true"] {
   border-radius: var(--radius-md);
 }
 
+.content-container > .home-hero,
+.content-container > .page-section,
+.card {
+  animation: page-enter 260ms ease-out both;
+}
+
+.park-grid > .card {
+  animation-delay: 40ms;
+}
+
+@keyframes page-enter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
 .status-message {
   color: var(--ink-muted);
 }
