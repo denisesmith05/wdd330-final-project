@@ -1,0 +1,10 @@
+services:
+  - type: web
+    name: trailmark
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    envVars:
+      - key: NPS_API_KEY
+        sync: false

@@ -1,4 +1,4 @@
-const NPS_PARKS_URL = "https://developer.nps.gov/api/v1/parks";
+const PARKS_ENDPOINT = "/api/parks";
 const OPEN_METEO_URL = "https://api.open-meteo.com/v1/forecast";
 
 const CURRENT_WEATHER_FIELDS = [
@@ -11,14 +11,14 @@ const CURRENT_WEATHER_FIELDS = [
   "wind_speed_10m",
 ];
 
-async function requestJson(serviceName, url, fetchImpl) {
+async function requestJson(serviceName, url, fetchImpl, options = {}) {
   if (typeof fetchImpl !== "function") {
     throw new Error("A fetch implementation is required.");
   }
 
   let response;
   try {
-    response = await fetchImpl(url);
+    response = await fetchImpl(url, options);
   } catch (error) {
     throw new Error(`${serviceName} request failed: ${error.message}`, {
       cause: error,
@@ -26,8 +26,16 @@ async function requestJson(serviceName, url, fetchImpl) {
   }
 
   if (!response.ok) {
+    let detail = "";
+    try {
+      const body = await response.json();
+      detail = typeof body?.error === "string" ? `: ${body.error}` : "";
+    } catch {
+      // Keep the HTTP status as the useful error when the response has no JSON body.
+    }
+
     throw new Error(
-      `${serviceName} request failed (${response.status} ${response.statusText}).`,
+      `${serviceName} request failed (${response.status} ${response.statusText})${detail}.`,
     );
   }
 
@@ -42,7 +50,7 @@ async function requestJson(serviceName, url, fetchImpl) {
 
 function appendParams(searchParams, params) {
   for (const [key, value] of Object.entries(params)) {
-    if (value === undefined || value === null) {
+    if (value === undefined || value === null || value === "") {
       continue;
     }
 
@@ -51,19 +59,20 @@ function appendParams(searchParams, params) {
 }
 
 export async function getParks({
-  apiKey,
   filters = {},
   fetchImpl = globalThis.fetch,
 } = {}) {
-  if (typeof apiKey !== "string" || apiKey.trim() === "") {
-    throw new Error("An NPS API key is required to request parks.");
-  }
-
-  const url = new URL(NPS_PARKS_URL);
-  url.searchParams.set("api_key", apiKey.trim());
+  const url = new URL(PARKS_ENDPOINT, globalThis.location?.origin ?? "http://localhost");
   appendParams(url.searchParams, filters);
 
-  const result = await requestJson("NPS parks API", url, fetchImpl);
+  const result = await requestJson(
+    "NPS parks API",
+    url,
+    fetchImpl,
+    url.origin === (globalThis.location?.origin ?? "http://localhost")
+      ? {}
+      : { mode: "cors" },
+  );
   if (!result || !Array.isArray(result.data)) {
     throw new Error("NPS parks API response did not contain a parks data array.");
   }

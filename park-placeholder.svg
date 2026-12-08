@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540" role="img" aria-labelledby="title description">
+  <title id="title">Mountain landscape</title>
+  <desc id="description">An illustration of mountains, trees, and a winding trail.</desc>
+  <rect width="960" height="540" fill="#eaf1e9"/>
+  <circle cx="760" cy="112" r="52" fill="#d0dfc9"/>
+  <path d="M0 365 211 135l163 186 121-150 264 280H0Z" fill="#a9c2a8"/>
+  <path d="m211 135 57 65-48-18-36 37-31-8ZM495 171l70 82-58-27-44 35-31-12Z" fill="#f7f8f4"/>
+  <path d="M0 392 247 245l190 181 186-193 337 204v103H0Z" fill="#688f75"/>
+  <path d="M0 474c174-61 313-35 435 2s240 42 525-29v93H0Z" fill="#d8e5d5"/>
+  <path d="m77 425-22 47h45Zm52 8-27 56h55Zm696-31-27 58h54Zm63 11-32 67h63Z" fill="#315c48"/>
+  <path d="M444 540c34-60 39-82 14-111s-16-50 13-73" fill="none" stroke="#f4ead1" stroke-linecap="round" stroke-width="16"/>
+</svg>
