@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import { getParks, getWeather } from "./ExternalServices.mjs";
 import { createAppServer } from "./server.mjs";
+import { getLocalStorage, setLocalStorage } from "./Storage.mjs";
 
 const activeServers = new Set();
 
@@ -195,6 +196,7 @@ test("weather service returns forecast data from Open-Meteo", async () => {
         latitude: 40.7,
         longitude: -111.9,
         current: { temperature_2m: 18 },
+        daily: { time: ["2026-12-07"], temperature_2m_max: [20] },
       });
     },
   });
@@ -203,5 +205,48 @@ test("weather service returns forecast data from Open-Meteo", async () => {
   assert.equal(requestedUrl.searchParams.get("latitude"), "40.7");
   assert.equal(requestedUrl.searchParams.get("longitude"), "-111.9");
   assert.equal(requestedUrl.searchParams.get("daily"), "temperature_2m_max");
+  assert.equal(requestedUrl.searchParams.get("temperature_unit"), "fahrenheit");
   assert.equal(weather.current.temperature_2m, 18);
+});
+
+test("weather service requests current conditions and daily forecast by default", async () => {
+  let requestedUrl;
+  await getWeather({
+    latitude: 40,
+    longitude: -110,
+    fetchImpl: async (url) => {
+      requestedUrl = new URL(url);
+      return Response.json({
+        current: { temperature_2m: 55 },
+        daily: { time: ["2026-12-07"] },
+      });
+    },
+  });
+
+  assert.match(requestedUrl.searchParams.get("current"), /apparent_temperature/);
+  assert.match(requestedUrl.searchParams.get("daily"), /temperature_2m_max/);
+  assert.match(requestedUrl.searchParams.get("daily"), /precipitation_sum/);
+  assert.equal(requestedUrl.searchParams.get("precipitation_unit"), "inch");
+  assert.equal(requestedUrl.searchParams.get("wind_speed_unit"), "mph");
+});
+
+test("local storage helpers round-trip values and fall back for invalid JSON", () => {
+  const values = new Map();
+  const storage = {
+    getItem: (key) => values.get(key) ?? null,
+    setItem: (key, value) => values.set(key, value),
+  };
+  const trip = { name: "Desert weekend", parkCode: "zion" };
+  const favorites = ["zion", "grca"];
+
+  assert.deepEqual(getLocalStorage("missing", [], storage), []);
+  setLocalStorage("trip", trip, storage);
+  setLocalStorage("favorites", favorites, storage);
+  assert.deepEqual(getLocalStorage("trip", null, storage), trip);
+  assert.deepEqual(getLocalStorage("favorites", [], storage), favorites);
+
+  values.set("broken", "{not-json");
+  assert.deepEqual(getLocalStorage("broken", { recovered: true }, storage), {
+    recovered: true,
+  });
 });

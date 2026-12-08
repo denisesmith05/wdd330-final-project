@@ -31,6 +31,11 @@ deploy.
 
 - Discover parks by name/keyword, state, and activity.
 - View featured parks and full NPS details.
-- Save favorites in browser storage.
+- Save favorite parks and plan trips in browser storage.
+- View current park conditions and a seven-day forecast from Open-Meteo.
+- Manage trip dates, preferences, notes, and trip-specific packing checklists.
 - Use a local landscape illustration when an API park image is missing or fails
   to load.
+
+Weather requests use the park coordinates and do not require an API key. Trips,
+favorites, and packing progress are stored locally in the visitor's browser.

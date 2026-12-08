@@ -10,6 +10,12 @@ const CURRENT_WEATHER_FIELDS = [
   "weather_code",
   "wind_speed_10m",
 ];
+const DAILY_WEATHER_FIELDS = [
+  "weather_code",
+  "temperature_2m_max",
+  "temperature_2m_min",
+  "precipitation_sum",
+];
 
 async function requestJson(serviceName, url, fetchImpl, options = {}) {
   if (typeof fetchImpl !== "function") {
@@ -84,9 +90,12 @@ export async function getWeather({
   latitude,
   longitude,
   current = CURRENT_WEATHER_FIELDS,
-  daily,
+  daily = DAILY_WEATHER_FIELDS,
   forecastDays = 7,
   timezone = "auto",
+  temperatureUnit = "fahrenheit",
+  precipitationUnit = "inch",
+  windSpeedUnit = "mph",
   fetchImpl = globalThis.fetch,
 } = {}) {
   if (!Number.isFinite(latitude) || latitude < -90 || latitude > 90) {
@@ -105,16 +114,21 @@ export async function getWeather({
     throw new Error("At least one current weather field must be requested.");
   }
 
+  if (!Array.isArray(daily) || daily.length === 0) {
+    throw new Error("At least one daily weather field must be requested.");
+  }
+
   const params = {
     latitude,
     longitude,
     current: current.join(","),
+    daily: daily.join(","),
     timezone,
     forecast_days: forecastDays,
+    temperature_unit: temperatureUnit,
+    precipitation_unit: precipitationUnit,
+    wind_speed_unit: windSpeedUnit,
   };
-  if (daily?.length) {
-    params.daily = daily.join(",");
-  }
 
   const url = new URL(OPEN_METEO_URL);
   appendParams(url.searchParams, params);
@@ -122,6 +136,9 @@ export async function getWeather({
   const result = await requestJson("Open-Meteo", url, fetchImpl);
   if (!result || typeof result.current !== "object" || result.current === null) {
     throw new Error("Open-Meteo response did not contain current weather data.");
+  }
+  if (!result.daily || !Array.isArray(result.daily.time)) {
+    throw new Error("Open-Meteo response did not contain daily forecast data.");
   }
 
   return result;

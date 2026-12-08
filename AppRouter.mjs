@@ -1,4 +1,5 @@
-import { getParks } from "./ExternalServices.mjs";
+import { getParks, getWeather } from "./ExternalServices.mjs";
+import { getLocalStorage, setLocalStorage } from "./Storage.mjs";
 
 const ROUTES = [
   { path: "home", label: "Home" },
@@ -65,7 +66,15 @@ const STATES = [
 
 const FEATURED_PARK_CODES = ["yell", "grca", "yose", "zion", "grte", "romo"];
 const FAVORITES_KEY = "trailmark.favoriteParkCodes";
+const TRIPS_KEY = "trailmark.trips";
 const IMAGE_FALLBACK = "./park-placeholder.svg";
+const TRIP_PREFERENCES = ["Hiking", "Camping", "Scenic driving", "Family"];
+const DAILY_WEATHER_FIELDS = [
+  "weather_code",
+  "temperature_2m_max",
+  "temperature_2m_min",
+  "precipitation_sum",
+];
 
 function getParkName(park) {
   return park.fullName || park.name || "National park";
@@ -96,6 +105,45 @@ function normalizeText(value) {
   return String(value || "").toLocaleLowerCase();
 }
 
+function getWeatherDescription(code) {
+  const descriptions = new Map([
+    [0, ["Clear sky", "☀️"]],
+    [1, ["Mainly clear", "🌤️"]],
+    [2, ["Partly cloudy", "⛅"]],
+    [3, ["Overcast", "☁️"]],
+    [45, ["Fog", "🌫️"]],
+    [48, ["Depositing rime fog", "🌫️"]],
+    [51, ["Light drizzle", "🌦️"]],
+    [53, ["Moderate drizzle", "🌦️"]],
+    [55, ["Dense drizzle", "🌧️"]],
+    [56, ["Light freezing drizzle", "🌧️"]],
+    [57, ["Dense freezing drizzle", "🌧️"]],
+    [61, ["Slight rain", "🌧️"]],
+    [63, ["Moderate rain", "🌧️"]],
+    [65, ["Heavy rain", "🌧️"]],
+    [66, ["Light freezing rain", "🌧️"]],
+    [67, ["Heavy freezing rain", "🌧️"]],
+    [71, ["Slight snow", "🌨️"]],
+    [73, ["Moderate snow", "🌨️"]],
+    [75, ["Heavy snow", "❄️"]],
+    [77, ["Snow grains", "🌨️"]],
+    [80, ["Slight rain showers", "🌦️"]],
+    [81, ["Moderate rain showers", "🌧️"]],
+    [82, ["Violent rain showers", "⛈️"]],
+    [85, ["Slight snow showers", "🌨️"]],
+    [86, ["Heavy snow showers", "❄️"]],
+    [95, ["Thunderstorm", "⛈️"]],
+    [96, ["Thunderstorm with slight hail", "⛈️"]],
+    [99, ["Thunderstorm with heavy hail", "⛈️"]],
+  ]);
+  return descriptions.get(Number(code)) || ["Conditions unavailable", "🌡️"];
+}
+
+function getTripId(browserWindow) {
+  return browserWindow.crypto?.randomUUID?.() ||
+    `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+}
+
 export class AppRouter {
   constructor(root, browserWindow = globalThis.window) {
     if (!root) {
@@ -116,6 +164,7 @@ export class AppRouter {
     this.browserWindow.addEventListener("hashchange", () => this.render());
     this.root.addEventListener("click", (event) => this.handleClick(event));
     this.root.addEventListener("submit", (event) => this.handleSubmit(event));
+    this.root.addEventListener("change", (event) => this.handleChange(event));
     this.root.addEventListener("error", (event) => {
       const image = event.target;
       if (
@@ -151,6 +200,38 @@ export class AppRouter {
       return;
     }
 
+    const retryWeatherButton = target.closest("[data-retry-weather]");
+    if (retryWeatherButton) {
+      const park = this.parkCache.get(
+        retryWeatherButton.dataset.retryWeather.toLowerCase(),
+      );
+      if (park) {
+        this.loadParkWeather(this.renderVersion, park);
+      }
+      return;
+    }
+
+    const editButton = target.closest("[data-edit-trip]");
+    if (editButton) {
+      this.navigate(`trips?edit=${encodeURIComponent(editButton.dataset.editTrip)}`);
+      return;
+    }
+
+    const deleteButton = target.closest("[data-delete-trip]");
+    if (deleteButton) {
+      this.deleteTrip(deleteButton.dataset.deleteTrip);
+      return;
+    }
+
+    const removeItemButton = target.closest("[data-remove-item]");
+    if (removeItemButton) {
+      this.removePackingItem(
+        removeItemButton.dataset.tripId,
+        removeItemButton.dataset.removeItem,
+      );
+      return;
+    }
+
     if (target.closest('#primary-navigation a[href^="#/"]')) {
       const menu = this.root.querySelector("#primary-navigation");
       const menuButton = this.root.querySelector("[data-nav-toggle]");
@@ -162,23 +243,48 @@ export class AppRouter {
   }
 
   handleSubmit(event) {
-    const form = event.target.closest("[data-park-search]");
+    const form = event.target.closest(
+      "[data-park-search], [data-trip-form], [data-packing-form]",
+    );
     if (!form) {
       return;
     }
 
     event.preventDefault();
     const formData = new this.browserWindow.FormData(form);
-    const params = new URLSearchParams();
-    for (const key of ["search", "state", "activity"]) {
-      const value = String(formData.get(key) || "").trim();
-      if (value) {
-        params.set(key, value);
+    if (form.matches("[data-park-search]")) {
+      const params = new URLSearchParams();
+      for (const key of ["search", "state", "activity"]) {
+        const value = String(formData.get(key) || "").trim();
+        if (value) {
+          params.set(key, value);
+        }
       }
-    }
 
-    const query = params.toString();
-    this.navigate(`discover${query ? `?${query}` : ""}`);
+      const query = params.toString();
+      this.navigate(`discover${query ? `?${query}` : ""}`);
+      return;
+    }
+    if (form.matches("[data-trip-form]")) {
+      this.saveTrip(form, formData);
+      return;
+    }
+    this.savePackingItem(form, formData);
+  }
+
+  handleChange(event) {
+    const target = event.target;
+    if (target.matches("[data-packing-trip-select]")) {
+      this.navigate(`packing?trip=${encodeURIComponent(target.value)}`);
+      return;
+    }
+    if (target.matches("[data-packing-item]")) {
+      this.togglePackingItem(
+        target.dataset.tripId,
+        target.dataset.packingItem,
+        target.checked,
+      );
+    }
   }
 
   navigate(path, updateHash = true) {
@@ -284,6 +390,10 @@ export class AppRouter {
       if (parkCode) {
         this.loadParkDetails(version, parkCode);
       }
+    } else if (routePath === "trips") {
+      this.loadTrips(version, query);
+    } else if (routePath === "packing") {
+      this.loadPacking(query);
     }
   }
 
@@ -389,27 +499,20 @@ export class AppRouter {
     }
 
     if (route.path === "trips") {
-      const parkCode = query.get("park");
-      const park = this.parkCache.get((parkCode || "").toLowerCase());
-      const parkName = park ? getParkName(park) : "";
       return `
-        <section class="page-section">
+        <section id="trips-page" class="page-section">
           <p class="eyebrow">Make it a trip</p>
-          <h1>Trips</h1>
-          <p>${
-            parkName
-              ? `You’re ready to start planning a trip to ${this.escapeHTML(parkName)}. Trip planning tools are coming soon.`
-              : "Your trip planning tools are coming soon."
-          }</p>
+          <h1 id="trips-heading">Plan a park trip</h1>
+          <div class="status-message">Loading your trip planner…</div>
         </section>
       `;
     }
 
     return `
-      <section class="page-section">
+      <section id="packing-page" class="page-section">
         <p class="eyebrow">Get ready to go</p>
-        <h1>Packing</h1>
-        <p>Your park packing lists are coming soon.</p>
+        <h1 id="packing-heading">Packing checklist</h1>
+        <div class="status-message">Loading your packing lists…</div>
       </section>
     `;
   }
@@ -574,8 +677,466 @@ export class AppRouter {
 
       this.cacheParks([park]);
       container.innerHTML = this.renderParkDetails(park);
+      this.loadParkWeather(version, park);
     } catch (error) {
       this.showLoadError(container, error, "Park details could not be loaded.");
+    }
+  }
+
+  async loadParkWeather(version, park) {
+    const container = this.root.querySelector("#park-weather");
+    const latitude = Number(park.latitude);
+    const longitude = Number(park.longitude);
+    if (
+      park.latitude === undefined ||
+      park.latitude === null ||
+      String(park.latitude).trim() === "" ||
+      park.longitude === undefined ||
+      park.longitude === null ||
+      String(park.longitude).trim() === "" ||
+      !Number.isFinite(latitude) ||
+      !Number.isFinite(longitude) ||
+      latitude < -90 ||
+      latitude > 90 ||
+      longitude < -180 ||
+      longitude > 180
+    ) {
+      container.innerHTML =
+        '<p class="empty-state">Weather is unavailable because this park has no valid coordinates.</p>';
+      return;
+    }
+
+    try {
+      const weather = await getWeather({
+        latitude,
+        longitude,
+        daily: DAILY_WEATHER_FIELDS,
+      });
+      if (version !== this.renderVersion || !container.isConnected) {
+        return;
+      }
+
+      container.innerHTML = this.renderWeather(weather);
+    } catch (error) {
+      if (version !== this.renderVersion || !container.isConnected) {
+        return;
+      }
+      const message =
+        error instanceof Error ? error.message : "Weather could not be loaded.";
+      container.innerHTML = `
+        <p class="error-state">${this.escapeHTML(message)}</p>
+        <button class="button-secondary" type="button" data-retry-weather="${this.escapeHTML(getParkCode(park))}">Try again</button>
+      `;
+    }
+  }
+
+  renderWeather(weather) {
+    const current = weather.current;
+    const [currentDescription, currentIcon] = getWeatherDescription(current.weather_code);
+    const daily = weather.daily;
+    const dates = Array.isArray(daily.time) ? daily.time : [];
+    const forecasts = dates.map((date, index) => {
+      const [description, icon] = getWeatherDescription(daily.weather_code?.[index]);
+      const day = new Date(`${date}T12:00:00`);
+      const formattedDate = Number.isNaN(day.getTime())
+        ? date
+        : new Intl.DateTimeFormat(undefined, {
+            weekday: "short",
+            month: "short",
+            day: "numeric",
+          }).format(day);
+      return `
+        <article class="forecast-day">
+          <h3>${this.escapeHTML(formattedDate)}</h3>
+          <p class="forecast-icon" aria-label="${this.escapeHTML(description)}">${icon}</p>
+          <p>${this.escapeHTML(description)}</p>
+          <p><strong>High</strong> ${this.formatWeatherNumber(daily.temperature_2m_max?.[index])}°F</p>
+          <p><strong>Low</strong> ${this.formatWeatherNumber(daily.temperature_2m_min?.[index])}°F</p>
+          <p><strong>Precipitation</strong> ${this.formatWeatherNumber(daily.precipitation_sum?.[index])} in</p>
+        </article>
+      `;
+    }).join("");
+
+    return `
+      <div class="current-weather">
+        <div class="weather-summary">
+          <span class="weather-icon" role="img" aria-label="${this.escapeHTML(currentDescription)}">${currentIcon}</span>
+          <div>
+            <p class="eyebrow">Current conditions</p>
+            <h3>${this.escapeHTML(currentDescription)}</h3>
+          </div>
+        </div>
+        <dl class="weather-measures">
+          <div><dt>Temperature</dt><dd>${this.formatWeatherNumber(current.temperature_2m)}°F</dd></div>
+          <div><dt>Feels like</dt><dd>${this.formatWeatherNumber(current.apparent_temperature)}°F</dd></div>
+          <div><dt>Humidity</dt><dd>${this.formatWeatherNumber(current.relative_humidity_2m)}%</dd></div>
+          <div><dt>Wind</dt><dd>${this.formatWeatherNumber(current.wind_speed_10m)} mph</dd></div>
+        </dl>
+      </div>
+      <div class="forecast-grid">${forecasts || '<p class="empty-state">No daily forecast is available.</p>'}</div>
+    `;
+  }
+
+  formatWeatherNumber(value) {
+    return value !== null &&
+      value !== undefined &&
+      value !== "" &&
+      Number.isFinite(Number(value))
+      ? String(Math.round(Number(value) * 10) / 10)
+      : "—";
+  }
+
+  async loadTrips(version, query) {
+    const container = this.root.querySelector("#trips-page");
+    let parks = [...this.parkCache.values()];
+    let loadError = "";
+    try {
+      const fetchedParks = await getParks({ filters: { limit: 50 } });
+      if (version !== this.renderVersion) {
+        return;
+      }
+      this.cacheParks(fetchedParks);
+      parks = [...this.parkCache.values()];
+    } catch (error) {
+      loadError = error instanceof Error ? error.message : "Parks could not be loaded.";
+    }
+
+    if (version !== this.renderVersion) {
+      return;
+    }
+    try {
+      const trips = this.readTrips();
+      const editTrip = trips.find((trip) => trip.id === query.get("edit"));
+      container.innerHTML = this.renderTripsContent(
+        parks,
+        trips,
+        editTrip,
+        query.get("park") || "",
+        loadError,
+      );
+    } catch (error) {
+      container.innerHTML = `<p class="error-state">${this.escapeHTML(error.message)}</p>`;
+    }
+  }
+
+  renderTripsContent(parks, trips, editTrip, requestedParkCode, loadError) {
+    const selectedPark = editTrip?.parkCode || requestedParkCode;
+    const availableParks = parks
+      .filter((park) => getParkCode(park))
+      .sort((a, b) => getParkName(a).localeCompare(getParkName(b)));
+    const parkOptions = availableParks
+      .map((park) => {
+        const code = getParkCode(park);
+        return `<option value="${this.escapeHTML(code)}" ${code.toLowerCase() === selectedPark.toLowerCase() ? "selected" : ""}>${this.escapeHTML(getParkName(park))}</option>`;
+      })
+      .join("") +
+      (selectedPark &&
+      !availableParks.some(
+        (park) => getParkCode(park).toLowerCase() === selectedPark.toLowerCase(),
+      )
+        ? `<option value="${this.escapeHTML(selectedPark)}" selected>Saved park (${this.escapeHTML(selectedPark)})</option>`
+        : "");
+    const tripCards = trips.length
+      ? trips.map((trip) => {
+          const park = parks.find(
+            (item) => getParkCode(item).toLowerCase() === trip.parkCode.toLowerCase(),
+          );
+          const preferences = trip.preferences.length
+            ? trip.preferences.map((preference) => this.escapeHTML(preference)).join(", ")
+            : "No preferences selected";
+          return `
+            <article class="card trip-card">
+              <div class="card-body">
+                <p class="park-location">${this.escapeHTML(park ? getParkName(park) : trip.parkCode)}</p>
+                <h3>${this.escapeHTML(trip.name)}</h3>
+                <p>${this.escapeHTML(trip.departureDate)} to ${this.escapeHTML(trip.returnDate)}</p>
+                <p>${preferences}</p>
+                ${trip.notes ? `<p>${this.escapeHTML(trip.notes)}</p>` : ""}
+                <div class="card-actions">
+                  <a class="button button-secondary" href="#/packing?trip=${encodeURIComponent(trip.id)}">Packing list</a>
+                  <button class="button-quiet" type="button" data-edit-trip="${this.escapeHTML(trip.id)}">Edit</button>
+                  <button class="button-danger" type="button" data-delete-trip="${this.escapeHTML(trip.id)}">Delete</button>
+                </div>
+              </div>
+            </article>
+          `;
+        }).join("")
+      : '<p class="empty-state">No trips saved yet. Use the form to plan your first park visit.</p>';
+
+    return `
+      <p>Save your destination, dates, and plans. Your trips stay in this browser.</p>
+      ${loadError ? `<p class="form-help">Park list could not be refreshed: ${this.escapeHTML(loadError)}</p>` : ""}
+      <form class="form trip-form" data-trip-form novalidate>
+        <input type="hidden" name="id" value="${this.escapeHTML(editTrip?.id || "")}">
+        <div id="trip-form-errors" class="form-errors" role="alert" aria-live="assertive"></div>
+        <div class="form-group">
+          <label for="trip-name">Trip name</label>
+          <input id="trip-name" name="name" required maxlength="100" value="${this.escapeHTML(editTrip?.name || "")}" placeholder="A week in Yellowstone">
+        </div>
+        <div class="form-group">
+          <label for="trip-park">Park</label>
+          <select id="trip-park" name="parkCode" required>
+            <option value="">Select a park</option>
+            ${parkOptions}
+          </select>
+          ${parks.length ? "" : '<p class="form-help">No park choices are available. Try again when the park service is reachable.</p>'}
+        </div>
+        <div class="trip-date-fields">
+          <div class="form-group">
+            <label for="trip-departure">Departure date</label>
+            <input id="trip-departure" name="departureDate" type="date" required value="${this.escapeHTML(editTrip?.departureDate || "")}">
+          </div>
+          <div class="form-group">
+            <label for="trip-return">Return date</label>
+            <input id="trip-return" name="returnDate" type="date" required value="${this.escapeHTML(editTrip?.returnDate || "")}">
+          </div>
+        </div>
+        <fieldset class="preference-options">
+          <legend>Trip preferences</legend>
+          ${TRIP_PREFERENCES.map((preference) => `
+            <label class="checkbox-label">
+              <input type="checkbox" name="preferences" value="${this.escapeHTML(preference)}" ${editTrip?.preferences.includes(preference) ? "checked" : ""}>
+              ${this.escapeHTML(preference)}
+            </label>
+          `).join("")}
+        </fieldset>
+        <div class="form-group">
+          <label for="trip-notes">Notes</label>
+          <textarea id="trip-notes" name="notes" maxlength="2000" placeholder="Reservations, reminders, or ideas">${this.escapeHTML(editTrip?.notes || "")}</textarea>
+        </div>
+        <div class="form-actions">
+          <button type="submit">${editTrip ? "Update trip" : "Save trip"}</button>
+          ${editTrip ? '<a class="button button-secondary" href="#/trips">Cancel editing</a>' : ""}
+        </div>
+      </form>
+      <section class="page-section trip-list-section" aria-labelledby="saved-trips-heading">
+        <h2 id="saved-trips-heading">Saved trips</h2>
+        <div class="card-grid trip-grid">${tripCards}</div>
+      </section>
+    `;
+  }
+
+  readTrips() {
+    const trips = getLocalStorage(TRIPS_KEY, [], this.browserWindow.localStorage);
+    if (
+      !Array.isArray(trips) ||
+      trips.some((trip) =>
+        !trip ||
+        typeof trip.id !== "string" ||
+        typeof trip.name !== "string" ||
+        typeof trip.parkCode !== "string" ||
+        typeof trip.departureDate !== "string" ||
+        typeof trip.returnDate !== "string" ||
+        !Array.isArray(trip.preferences) ||
+        !trip.preferences.every((preference) => typeof preference === "string") ||
+        !Array.isArray(trip.packingItems) ||
+        !trip.packingItems.every((item) =>
+          item &&
+          typeof item.id === "string" &&
+          typeof item.name === "string" &&
+          typeof item.packed === "boolean",
+        ),
+      )
+    ) {
+      throw new Error("Saved trips have an invalid format. Clear the damaged trip data before continuing.");
+    }
+    return trips;
+  }
+
+  saveTrip(form, formData) {
+    const name = String(formData.get("name") || "").trim();
+    const parkCode = String(formData.get("parkCode") || "").trim();
+    const departureDate = String(formData.get("departureDate") || "");
+    const returnDate = String(formData.get("returnDate") || "");
+    const errors = [];
+    const invalidFields = [];
+    if (!name) {
+      errors.push("Enter a trip name.");
+      invalidFields.push("name");
+    }
+    if (!parkCode) {
+      errors.push("Select a park.");
+      invalidFields.push("parkCode");
+    }
+    if (!departureDate) {
+      errors.push("Choose a departure date.");
+      invalidFields.push("departureDate");
+    }
+    if (!returnDate) {
+      errors.push("Choose a return date.");
+      invalidFields.push("returnDate");
+    }
+    if (
+      departureDate &&
+      returnDate &&
+      (!Number.isFinite(Date.parse(departureDate)) ||
+        !Number.isFinite(Date.parse(returnDate)) ||
+        returnDate < departureDate)
+    ) {
+      errors.push("The return date must be the same as or later than the departure date.");
+      invalidFields.push("returnDate");
+    }
+    if (errors.length) {
+      for (const field of ["name", "parkCode", "departureDate", "returnDate"]) {
+        form.elements.namedItem(field)?.setAttribute(
+          "aria-invalid",
+          String(invalidFields.includes(field)),
+        );
+      }
+      form.querySelector("#trip-form-errors").innerHTML =
+        `<ul>${errors.map((error) => `<li>${this.escapeHTML(error)}</li>`).join("")}</ul>`;
+      return;
+    }
+
+    try {
+      const trips = this.readTrips();
+      const id = String(formData.get("id") || "") || getTripId(this.browserWindow);
+      const current = trips.find((trip) => trip.id === id);
+      const trip = {
+        id,
+        name,
+        parkCode,
+        departureDate,
+        returnDate,
+        preferences: formData.getAll("preferences").filter((value) =>
+          TRIP_PREFERENCES.includes(String(value)),
+        ),
+        notes: String(formData.get("notes") || "").trim(),
+        packingItems: current?.packingItems || [],
+      };
+      const updatedTrips = current
+        ? trips.map((existing) => (existing.id === id ? trip : existing))
+        : [...trips, trip];
+      setLocalStorage(TRIPS_KEY, updatedTrips, this.browserWindow.localStorage);
+      this.navigate("trips", false);
+      this.setGlobalStatus(current ? "Trip updated." : "Trip saved.");
+    } catch (error) {
+      form.querySelector("#trip-form-errors").textContent =
+        error instanceof Error ? error.message : "Trip could not be saved.";
+    }
+  }
+
+  deleteTrip(tripId) {
+    try {
+      const trips = this.readTrips();
+      const trip = trips.find((item) => item.id === tripId);
+      if (!trip || !this.browserWindow.confirm(`Delete "${trip.name}" and its packing list?`)) {
+        return;
+      }
+      setLocalStorage(
+        TRIPS_KEY,
+        trips.filter((item) => item.id !== tripId),
+        this.browserWindow.localStorage,
+      );
+      this.render();
+      this.setGlobalStatus("Trip deleted.");
+    } catch (error) {
+      this.setGlobalStatus(error instanceof Error ? error.message : "Trip could not be deleted.");
+    }
+  }
+
+  loadPacking(query) {
+    const container = this.root.querySelector("#packing-page");
+    try {
+      const trips = this.readTrips();
+      const selectedTrip =
+        trips.find((trip) => trip.id === query.get("trip")) || trips[0];
+      container.innerHTML = this.renderPackingContent(trips, selectedTrip);
+    } catch (error) {
+      container.innerHTML = `<p class="error-state">${this.escapeHTML(error.message)}</p>`;
+    }
+  }
+
+  renderPackingContent(trips, selectedTrip) {
+    if (!trips.length) {
+      return `
+        <p class="empty-state">Create a trip before adding packing items.</p>
+        <a class="button" href="#/trips">Plan a trip</a>
+      `;
+    }
+    const tripOptions = trips.map((trip) => `
+      <option value="${this.escapeHTML(trip.id)}" ${trip.id === selectedTrip.id ? "selected" : ""}>
+        ${this.escapeHTML(trip.name)}
+      </option>
+    `).join("");
+    const packedCount = selectedTrip.packingItems.filter((item) => item.packed).length;
+    const items = selectedTrip.packingItems.length
+      ? selectedTrip.packingItems.map((item) => `
+          <li class="packing-item ${item.packed ? "is-packed" : ""}">
+            <label class="checkbox-label">
+              <input type="checkbox" data-packing-item="${this.escapeHTML(item.id)}"
+                     data-trip-id="${this.escapeHTML(selectedTrip.id)}" ${item.packed ? "checked" : ""}>
+              <span>${this.escapeHTML(item.name)}</span>
+            </label>
+            <button class="button-quiet" type="button" data-remove-item="${this.escapeHTML(item.id)}"
+                    data-trip-id="${this.escapeHTML(selectedTrip.id)}" aria-label="Remove ${this.escapeHTML(item.name)}">Remove</button>
+          </li>
+        `).join("")
+      : '<li class="empty-state">No items yet. Add something you need for this trip.</li>';
+    return `
+      <div class="form-group packing-trip-select">
+        <label for="packing-trip">Select a trip</label>
+        <select id="packing-trip" data-packing-trip-select>${tripOptions}</select>
+      </div>
+      <p class="packing-progress">${packedCount} of ${selectedTrip.packingItems.length} items packed</p>
+      <form class="form packing-form" data-packing-form>
+        <input type="hidden" name="tripId" value="${this.escapeHTML(selectedTrip.id)}">
+        <div class="form-group">
+          <label for="packing-item-name">New packing item</label>
+          <input id="packing-item-name" name="item" maxlength="120" required placeholder="Add an item">
+        </div>
+        <button type="submit">Add item</button>
+      </form>
+      <ul class="packing-list">${items}</ul>
+    `;
+  }
+
+  savePackingItem(form, formData) {
+    const tripId = String(formData.get("tripId") || "");
+    const name = String(formData.get("item") || "").trim();
+    if (!name) {
+      form.querySelector("#packing-item-name").focus();
+      return;
+    }
+    this.updateTripPacking(tripId, (trip) => ({
+      ...trip,
+      packingItems: [
+        ...trip.packingItems,
+        { id: getTripId(this.browserWindow), name, packed: false },
+      ],
+    }));
+  }
+
+  togglePackingItem(tripId, itemId, packed) {
+    this.updateTripPacking(tripId, (trip) => ({
+      ...trip,
+      packingItems: trip.packingItems.map((item) =>
+        item.id === itemId ? { ...item, packed } : item,
+      ),
+    }));
+  }
+
+  removePackingItem(tripId, itemId) {
+    this.updateTripPacking(tripId, (trip) => ({
+      ...trip,
+      packingItems: trip.packingItems.filter((item) => item.id !== itemId),
+    }));
+  }
+
+  updateTripPacking(tripId, update) {
+    try {
+      const trips = this.readTrips();
+      const updatedTrips = trips.map((trip) =>
+        trip.id === tripId ? update(trip) : trip,
+      );
+      if (!updatedTrips.some((trip) => trip.id === tripId)) {
+        throw new Error("The selected trip could not be found.");
+      }
+      setLocalStorage(TRIPS_KEY, updatedTrips, this.browserWindow.localStorage);
+      const selected = this.root.querySelector("[data-packing-trip-select]")?.value || tripId;
+      this.loadPacking(new URLSearchParams(`trip=${encodeURIComponent(selected)}`));
+    } catch (error) {
+      this.setGlobalStatus(error instanceof Error ? error.message : "Packing list could not be updated.");
     }
   }
 
@@ -651,6 +1212,12 @@ export class AppRouter {
                 ? `<a class="text-link" href="${this.escapeHTML(this.safeExternalUrl(park.directionsUrl))}" target="_blank" rel="noopener noreferrer">Get directions</a>`
                 : ""
             }
+          </section>
+          <section class="detail-section weather-section" aria-labelledby="weather-heading">
+            <h2 id="weather-heading">Park weather</h2>
+            <div id="park-weather" aria-live="polite">
+                <p class="status-message">Loading current conditions and the 7-day forecast…</p>
+            </div>
           </section>
           <div class="detail-grid">
             <section class="card detail-section" aria-labelledby="activities-heading">
@@ -745,11 +1312,15 @@ export class AppRouter {
   }
 
   readFavoriteCodes() {
-    const raw = this.browserWindow.localStorage.getItem(FAVORITES_KEY);
-    if (!raw) {
+    const missing = {};
+    const parsed = getLocalStorage(
+      FAVORITES_KEY,
+      missing,
+      this.browserWindow.localStorage,
+    );
+    if (parsed === missing) {
       return [];
     }
-    const parsed = JSON.parse(raw);
     if (
       !Array.isArray(parsed) ||
       parsed.some((code) => typeof code !== "string" || !/^[a-z0-9-]{1,20}$/i.test(code))
@@ -771,7 +1342,7 @@ export class AppRouter {
       const next = favorites.includes(code)
         ? favorites.filter((favorite) => favorite !== code)
         : [...favorites, code];
-      this.browserWindow.localStorage.setItem(FAVORITES_KEY, JSON.stringify(next));
+      setLocalStorage(FAVORITES_KEY, next, this.browserWindow.localStorage);
       this.render();
     } catch {
       this.setGlobalStatus("Your browser could not save this favorite. Check storage permissions and try again.");

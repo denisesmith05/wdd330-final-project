@@ -524,6 +524,216 @@ textarea[aria-invalid="true"] {
   color: var(--danger);
 }
 
+.trip-form,
+.packing-form {
+  max-width: 54rem;
+  margin-block: var(--space-5) var(--space-7);
+  padding: clamp(1rem, 3vw, 1.5rem);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+}
+
+.form-errors:not(:empty) {
+  padding: var(--space-3);
+  border: 1px solid #ebc7c7;
+  border-radius: var(--radius-sm);
+  background: #fff7f6;
+  color: var(--danger);
+}
+
+.form-errors ul {
+  margin: 0;
+  padding-left: 1.25rem;
+}
+
+.trip-date-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-4);
+}
+
+.preference-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3) var(--space-5);
+  margin: 0;
+  padding: var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.preference-options legend {
+  padding-inline: var(--space-2);
+  color: var(--forest-dark);
+  font-weight: 700;
+}
+
+.checkbox-label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  cursor: pointer;
+}
+
+.checkbox-label input {
+  width: 1.1rem;
+  height: 1.1rem;
+  accent-color: var(--forest);
+}
+
+.form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.trip-list-section {
+  margin-top: var(--space-7);
+}
+
+.trip-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+}
+
+.trip-card .card-body {
+  display: flex;
+  height: 100%;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.trip-card .card-actions {
+  margin-top: auto;
+}
+
+.packing-trip-select {
+  max-width: 32rem;
+}
+
+.packing-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+}
+
+.packing-form > button {
+  grid-column: 2;
+}
+
+.packing-progress {
+  margin-block: var(--space-4);
+  font-weight: 700;
+}
+
+.packing-list {
+  display: grid;
+  max-width: 48rem;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.packing-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+}
+
+.packing-item.is-packed .checkbox-label span {
+  color: var(--ink-muted);
+  text-decoration: line-through;
+}
+
+.current-weather {
+  display: grid;
+  grid-template-columns: minmax(12rem, 1fr) minmax(18rem, 2fr);
+  align-items: center;
+  gap: var(--space-5);
+  margin-bottom: var(--space-5);
+  padding: var(--space-5);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: linear-gradient(120deg, #edf4e9, #fff);
+}
+
+.weather-summary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.weather-summary h3,
+.weather-summary .eyebrow {
+  margin-bottom: var(--space-1);
+}
+
+.weather-icon {
+  font-size: 3rem;
+  line-height: 1;
+}
+
+.weather-measures {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+  margin: 0;
+}
+
+.weather-measures div {
+  padding: var(--space-2);
+  border-radius: var(--radius-sm);
+  background: rgb(255 255 255 / 75%);
+}
+
+.weather-measures dt {
+  color: var(--ink-muted);
+  font-size: 0.85rem;
+}
+
+.weather-measures dd {
+  margin: 0;
+  color: var(--forest-dark);
+  font-size: 1.15rem;
+  font-weight: 750;
+}
+
+.forecast-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.5rem), 1fr));
+  gap: var(--space-3);
+}
+
+.forecast-day {
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+}
+
+.forecast-day h3 {
+  font-size: 1rem;
+}
+
+.forecast-day p {
+  margin: var(--space-2) 0 0;
+  font-size: 0.9rem;
+}
+
+.forecast-icon {
+  font-size: 1.6rem !important;
+}
+
+.weather-section {
+  max-width: none !important;
+}
+
 .detail-hero {
   overflow: hidden;
   border-radius: var(--radius-lg);
@@ -843,6 +1053,14 @@ textarea[aria-invalid="true"] {
     grid-template-columns: minmax(0, 1fr);
   }
 
+  .current-weather {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .trip-date-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   .detail-hero > img {
     aspect-ratio: 4 / 3;
   }
@@ -890,6 +1108,19 @@ textarea[aria-invalid="true"] {
   .detail-actions,
   .search-actions {
     align-items: stretch;
+  }
+
+  .packing-form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .packing-form > button {
+    grid-column: auto;
+  }
+
+  .packing-item {
+    align-items: flex-start;
+    padding-inline: var(--space-3);
   }
 }
 
